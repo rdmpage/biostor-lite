@@ -1,0 +1,13 @@
+{
+    "@context": "http://schema.org/",
+    "@type": "Periodical",
+    "@id": "https://biostor.org/issn/0376-446X",
+    "issn": [
+        "0376-446X"
+    ],
+    "sameAs": [
+        "http://issn.org/resource/ISSN/0376-446X",
+        "http://www.wikidata.org/entity/Q51418653"
+    ],
+    "name": "Bulletin du Museum national d'histoire naturelle Sciences de la terre"
+}
