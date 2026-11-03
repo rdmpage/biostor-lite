@@ -1,0 +1,12 @@
+{
+    "@context": "http://schema.org/",
+    "@type": "Periodical",
+    "@id": "https://biostor.org/issn/0376-4478",
+    "issn": [
+        "0376-4478"
+    ],
+    "sameAs": [
+        "http://issn.org/resource/ISSN/0376-4478"
+    ],
+    "name": "Bulletin du Muséum national d'histoire naturelle. Sciences Physico-chimiques"
+}
