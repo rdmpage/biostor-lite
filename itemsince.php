@@ -30,38 +30,58 @@ if (isset($_GET['callback']))
 $obj = new stdclass;
 $obj->since = $since;
 $obj->count = 0;
-$obj->limit = 1000;
 $obj->items = array();
 
-$timestamp = strtotime($since);
+// Interpret the date as midnight UTC (stored timestamps are Unix epoch seconds)
+$timestamp = strtotime($since . ' 00:00:00 UTC');
 
-// get records since timestamp
-$query_json = 		
-	'{
-	"size": 1000,
-	"_source" :[ "search_data.item"],
-	"query": {
-		"range": {
-			"search_data.modified": { 
-				"gte": <TIMESTAMP> 
-            }		
-        }
-	}
-}';
+// Get distinct items with at least one article modified since timestamp.
+// Use a composite aggregation (paged) rather than raw article hits, as a capped
+// number of hits silently drops items once many articles have been modified.
+$after_key = null;
 
-$query_json = str_replace('<TIMESTAMP>', $timestamp, $query_json);
-		
-$resp = $elastic->send('POST', '_search?pretty', $post_data = $query_json);
-	
-
-$response_obj = json_decode($resp);
-
-//print_r($response_obj);
-
-foreach ($response_obj->hits->hits as $hit)
+do
 {
-	$obj->items[] = $hit->_source->search_data->item;
-}
+	$query = array(
+		'size' => 0,
+		'query' => array(
+			'range' => array(
+				'search_data.modified' => array('gte' => $timestamp)
+			)
+		),
+		'aggs' => array(
+			'items' => array(
+				'composite' => array(
+					'size' => 1000,
+					'sources' => array(
+						array('item' => array('terms' => array('field' => 'search_data.item')))
+					)
+				)
+			)
+		)
+	);
+	
+	if ($after_key)
+	{
+		$query['aggs']['items']['composite']['after'] = $after_key;
+	}
+	
+	$resp = $elastic->send('POST', '_search', $post_data = json_encode($query));
+	$response_obj = json_decode($resp);
+	
+	if (!isset($response_obj->aggregations->items->buckets))
+	{
+		break;
+	}
+	
+	foreach ($response_obj->aggregations->items->buckets as $bucket)
+	{
+		$obj->items[] = $bucket->key->item;
+	}
+	
+	$after_key = isset($response_obj->aggregations->items->after_key) ? $response_obj->aggregations->items->after_key : null;
+	
+} while ($after_key && count($response_obj->aggregations->items->buckets) > 0);
 
 $obj->items = array_values(array_unique($obj->items));
 
