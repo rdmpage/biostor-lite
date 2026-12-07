@@ -441,9 +441,9 @@ function display_entity_details($entity)
 	foreach ($entity->hasPart->hasPart as $image)
 	{
 		echo '<li>';
-		echo '<img src="' . $image->thumbnailUrl . '"';
+		echo '<img class="bhl" data-src="' . bhl_pageimage_url($image->thumbnailUrl, 80, 80) . '"';
 		
-		echo ' title="' . $image->caption . '"';
+		echo ' title="' . htmlspecialchars($image->caption, ENT_QUOTES) . '"';
 		
 		echo '>';
 		echo '</li>';
@@ -740,6 +740,83 @@ function display_html_start($title = '', $meta = '', $script = '', $jsonld = '',
 			}		    					
 		}
 	</script>";
+	
+		// Throttled loader for BHL images (BHL rate limits, returning HTTP 429).
+		// Images are output as <img class="bhl" data-src="..."> (no src), and are loaded
+		// a few at a time as they scroll into view, with exponential backoff on failure.
+		echo <<<'JS'
+<script>
+(function () {
+	var MAX_CONCURRENT = 2;   // simultaneous image requests
+	var MAX_TRIES      = 5;   // give up after this many attempts
+	var BASE_DELAY     = 1000; // ms, doubled after each failure
+
+	var queue  = [];
+	var active = 0;
+
+	function pump() {
+		while (active < MAX_CONCURRENT && queue.length) {
+			load(queue.shift());
+		}
+	}
+
+	function load(img) {
+		active++;
+		var tries = parseInt(img.dataset.tries || '0', 10);
+
+		img.onload = function () {
+			active--;
+			img.parentElement.style.background = '';
+			pump();
+		};
+
+		img.onerror = function () {
+			active--;
+			console.log('image not loaded (attempt ' + (tries + 1) + '): ' + img.dataset.src);
+			if (tries + 1 >= MAX_TRIES) {
+				img.parentElement.style.background = '#fdd'; // failed for good
+				pump();
+				return;
+			}
+			img.dataset.tries = tries + 1;
+			img.parentElement.style.background = '#ffd'; // failed, but retrying
+			var delay = BASE_DELAY * Math.pow(2, tries) + Math.random() * 500; // backoff + jitter
+			setTimeout(function () { queue.push(img); pump(); }, delay);
+			pump();
+		};
+
+		var src = img.dataset.src;
+		if (tries) {
+			// cache-buster so browser does not reuse the failed response
+			src += (src.indexOf('?') === -1 ? '?' : '&') + 'r=' + tries;
+		}
+		img.src = src;
+	}
+
+	var io = new IntersectionObserver(function (entries) {
+		entries.forEach(function (e) {
+			if (e.isIntersecting) {
+				io.unobserve(e.target);
+				queue.push(e.target);
+			}
+		});
+		pump();
+	}, { rootMargin: '200px' });
+
+	function init() {
+		document.querySelectorAll('img.bhl[data-src]').forEach(function (img) { io.observe(img); });
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', init);
+	} else {
+		init();
+	}
+})();
+</script>
+
+JS;
+	
 		
 		
 	echo '<style type="text/css">' . "\n";
@@ -1046,6 +1123,12 @@ span.works {
 	  border:1px solid rgb(192,192,192);
 	}	
 
+	/* placeholder size for page images that have not loaded yet (see throttled loader) */
+	.gallery img.bhl:not([src]) {
+	  width: 50px;
+	  height: 72px;
+	}
+
 
  
 	";
@@ -1175,7 +1258,7 @@ function display_list($data)
 		$html .=  '<div class="thumbnail">';
 		if (isset($dataFeedElement->item->thumbnailUrl))
 		{
-			$html .= '<img height="200" src="' . bhl_pageimage_url($dataFeedElement->item->thumbnailUrl, 200, 200) . '">';
+			$html .= '<img height="200" class="bhl" data-src="' . bhl_pageimage_url($dataFeedElement->item->thumbnailUrl, 200, 200) . '">';
 		}
 		$html .= '</div>';
 
@@ -1295,7 +1378,7 @@ function display_decade_list($data)
 					
 					$html .='>';
 							
-					$html .= '<img height="200" loading="lazy" class="works" src="' . bhl_pageimage_url($item->thumbnailUrl, 200, 200) . '">';
+					$html .= '<img height="200" class="works bhl" data-src="' . bhl_pageimage_url($item->thumbnailUrl, 200, 200) . '">';
 					$html .= '</a>';
 				}		
 				
@@ -1367,7 +1450,7 @@ function display_decade_list($data)
 		$html .=  '<div class="thumbnail">';
 		if (isset($dataFeedElement->item->thumbnailUrl))
 		{
-			$html .= '<img height="200" src="' . bhl_pageimage_url($dataFeedElement->item->thumbnailUrl, 200, 200) . '">';
+			$html .= '<img height="200" class="bhl" data-src="' . bhl_pageimage_url($dataFeedElement->item->thumbnailUrl, 200, 200) . '">';
 		}
 		$html .= '</div>';
 
